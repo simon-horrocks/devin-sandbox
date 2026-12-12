@@ -141,7 +141,9 @@
     }
 
     function saveState() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) { /* storage unavailable or full; keep working in memory */ }
     }
 
     // Maps the average score (1–5) onto 0–100, so all 1s = 0 and all 5s = 100.
