@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MEDDIC Deal Scorecard</title>
+  <style>
+    :root {
+      --red: #d64545;
+      --amber: #e0a100;
+      --green: #2f9e44;
+      --grey: #868e96;
+      --border: #dee2e6;
+      --bg: #f5f6f8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: #212529;
+    }
+    header {
+      background: #1f2937;
+      color: #fff;
+      padding: 1rem 1.5rem;
+    }
+    header h1 { margin: 0; font-size: 1.4rem; }
+    main {
+      max-width: 1100px;
+      margin: 1.5rem auto;
+      padding: 0 1rem;
+      display: grid;
+      grid-template-columns: 1fr 320px;
+      gap: 1.5rem;
+      align-items: start;
+    }
+    @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+    .card {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+    }
+    label.field { display: block; font-weight: 600; margin-bottom: .35rem; }
+    input[type="text"], textarea {
+      width: 100%;
+      padding: .5rem .6rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font: inherit;
+    }
+    textarea { resize: vertical; min-height: 2.5rem; }
+    .element { border-top: 1px solid var(--border); padding: 1rem 0; }
+    .element:first-of-type { border-top: none; }
+    .element h3 { margin: 0 0 .15rem; font-size: 1.05rem; }
+    .element p.hint { margin: 0 0 .6rem; color: var(--grey); font-size: .875rem; }
+    .scores { display: flex; gap: .4rem; margin-bottom: .6rem; }
+    .scores input { position: absolute; opacity: 0; pointer-events: none; }
+    .scores label {
+      width: 2.4rem; height: 2.4rem;
+      display: inline-flex; align-items: center; justify-content: center;
+      border: 1px solid var(--border); border-radius: 6px;
+      cursor: pointer; font-weight: 600; user-select: none;
+    }
+    .scores input:checked + label { background: #1f2937; color: #fff; border-color: #1f2937; }
+    .scores input:focus-visible + label { outline: 2px solid #4c6ef5; outline-offset: 2px; }
+    aside { position: sticky; top: 1rem; display: grid; gap: 1rem; }
+    .score-circle {
+      width: 150px; height: 150px; margin: .5rem auto;
+      border-radius: 50%;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      color: #fff; background: var(--grey);
+    }
+    .score-circle .value { font-size: 2.6rem; font-weight: 700; line-height: 1; }
+    .score-circle .label { font-size: .85rem; margin-top: .3rem; }
+    .score-circle.red { background: var(--red); }
+    .score-circle.amber { background: var(--amber); }
+    .score-circle.green { background: var(--green); }
+    .summary h2 { margin: 0; font-size: 1.1rem; text-align: center; word-break: break-word; }
+    .summary .status { text-align: center; color: var(--grey); font-size: .9rem; margin: .25rem 0 0; }
+    .weakest h2 { margin: 0 0 .5rem; font-size: 1.05rem; }
+    .weakest ul { margin: 0; padding-left: 1.1rem; }
+    .weakest li { margin-bottom: .5rem; }
+    .weakest .notes { display: block; color: var(--grey); font-size: .85rem; }
+    .empty { color: var(--grey); font-size: .9rem; margin: 0; }
+    button {
+      font: inherit; padding: .5rem .9rem; border-radius: 6px;
+      border: 1px solid var(--border); background: #fff; cursor: pointer;
+    }
+    button:hover { background: #f1f3f5; }
+  </style>
+</head>
+<body>
+  <header><h1>MEDDIC Deal Scorecard</h1></header>
+
+  <main>
+    <section class="card">
+      <label class="field" for="deal-name">Deal name</label>
+      <input type="text" id="deal-name" placeholder="e.g. Acme Corp – Platform Renewal">
+      <div id="elements"></div>
+      <button type="button" id="reset">Reset scorecard</button>
+    </section>
+
+    <aside>
+      <div class="card summary">
+        <h2 id="summary-deal">Untitled deal</h2>
+        <div class="score-circle" id="score-circle">
+          <span class="value" id="score-value">–</span>
+          <span class="label">/ 100</span>
+        </div>
+        <p class="status" id="score-status">Score each element to see deal health.</p>
+      </div>
+      <div class="card weakest">
+        <h2>Weakest elements</h2>
+        <div id="weakest-list"><p class="empty">No elements scored yet.</p></div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    const ELEMENTS = [
+      { id: "metrics", name: "Metrics", hint: "Quantified business impact the customer expects." },
+      { id: "economic-buyer", name: "Economic Buyer", hint: "Access to the person with budget authority." },
+      { id: "decision-criteria", name: "Decision Criteria", hint: "Formal criteria used to evaluate solutions." },
+      { id: "decision-process", name: "Decision Process", hint: "Steps, people and timeline to reach a decision." },
+      { id: "identify-pain", name: "Identify Pain", hint: "Clear, urgent business pain driving the deal." },
+      { id: "champion", name: "Champion", hint: "Internal advocate selling on your behalf." }
+    ];
+    const STORAGE_KEY = "meddic-scorecard";
+    const WEAK_THRESHOLD = 2;
+
+    const state = loadState();
+
+    function loadState() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        if (saved && saved.elements) return saved;
+      } catch (e) { /* ignore corrupt storage */ }
+      return { dealName: "", elements: Object.fromEntries(ELEMENTS.map(e => [e.id, { score: null, notes: "" }])) };
+    }
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    // Maps the average score (1–5) onto 0–100, so all 1s = 0 and all 5s = 100.
+    function healthScore(scores) {
+      if (scores.length === 0) return null;
+      const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
+      return Math.round(((avg - 1) / 4) * 100);
+    }
+
+    function healthBand(score) {
+      if (score === null) return null;
+      if (score >= 70) return { cls: "green", label: "Healthy" };
+      if (score >= 40) return { cls: "amber", label: "At risk" };
+      return { cls: "red", label: "Unhealthy" };
+    }
+
+    // Weakest = every element tied for the lowest score, plus any scoring ≤ WEAK_THRESHOLD.
+    function weakestElements() {
+      const scored = ELEMENTS.filter(e => state.elements[e.id].score !== null);
+      if (scored.length === 0) return [];
+      const min = Math.min(...scored.map(e => state.elements[e.id].score));
+      return scored
+        .filter(e => {
+          const s = state.elements[e.id].score;
+          return s === min || s <= WEAK_THRESHOLD;
+        })
+        .sort((a, b) => state.elements[a.id].score - state.elements[b.id].score);
+    }
+
+    function renderForm() {
+      document.getElementById("deal-name").value = state.dealName;
+      const container = document.getElementById("elements");
+      container.innerHTML = "";
+      for (const el of ELEMENTS) {
+        const data = state.elements[el.id];
+        const div = document.createElement("div");
+        div.className = "element";
+        div.innerHTML = `
+          <h3>${el.name}</h3>
+          <p class="hint">${el.hint}</p>
+          <div class="scores" role="radiogroup" aria-label="${el.name} score">
+            ${[1, 2, 3, 4, 5].map(n => `
+              <input type="radio" name="${el.id}" id="${el.id}-${n}" value="${n}" ${data.score === n ? "checked" : ""}>
+              <label for="${el.id}-${n}">${n}</label>`).join("")}
+          </div>
+          <textarea id="${el.id}-notes" rows="2" placeholder="Notes"></textarea>`;
+        container.appendChild(div);
+        const notes = div.querySelector("textarea");
+        notes.value = data.notes;
+        notes.addEventListener("input", () => { data.notes = notes.value; update(); });
+        div.querySelectorAll("input[type=radio]").forEach(r =>
+          r.addEventListener("change", () => { data.score = Number(r.value); update(); }));
+      }
+    }
+
+    function renderSummary() {
+      document.getElementById("summary-deal").textContent = state.dealName.trim() || "Untitled deal";
+
+      const scores = ELEMENTS.map(e => state.elements[e.id].score).filter(s => s !== null);
+      const score = healthScore(scores);
+      const band = healthBand(score);
+      const circle = document.getElementById("score-circle");
+      circle.className = "score-circle" + (band ? " " + band.cls : "");
+      document.getElementById("score-value").textContent = score === null ? "–" : score;
+
+      const status = document.getElementById("score-status");
+      if (score === null) {
+        status.textContent = "Score each element to see deal health.";
+      } else {
+        const remaining = ELEMENTS.length - scores.length;
+        status.textContent = band.label + (remaining ? ` · ${remaining} element${remaining > 1 ? "s" : ""} not yet scored` : "");
+      }
+
+      const list = document.getElementById("weakest-list");
+      const weakest = weakestElements();
+      if (weakest.length === 0) {
+        list.innerHTML = '<p class="empty">No elements scored yet.</p>';
+        return;
+      }
+      const ul = document.createElement("ul");
+      for (const el of weakest) {
+        const data = state.elements[el.id];
+        const li = document.createElement("li");
+        li.innerHTML = `<strong></strong> – <span></span>/5<span class="notes"></span>`;
+        li.querySelector("strong").textContent = el.name;
+        li.querySelector("span").textContent = data.score;
+        li.querySelector(".notes").textContent = data.notes.trim();
+        ul.appendChild(li);
+      }
+      list.replaceChildren(ul);
+    }
+
+    function update() {
+      saveState();
+      renderSummary();
+    }
+
+    document.getElementById("deal-name").addEventListener("input", e => {
+      state.dealName = e.target.value;
+      update();
+    });
+
+    document.getElementById("reset").addEventListener("click", () => {
+      if (!confirm("Clear the deal name, all scores and notes?")) return;
+      state.dealName = "";
+      for (const el of ELEMENTS) state.elements[el.id] = { score: null, notes: "" };
+      renderForm();
+      update();
+    });
+
+    renderForm();
+    renderSummary();
+  </script>
+</body>
+</html>
